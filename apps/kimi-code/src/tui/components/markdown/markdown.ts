@@ -13,6 +13,7 @@ import {
 import type { KimiMarkdownTheme } from '#/tui/theme/pi-tui-theme';
 import { getMarkdownMermaidMode, type MermaidRenderMode } from '#/tui/utils/markdown-options';
 
+import { CodeBlock } from './code-block';
 import { MermaidBlock } from './mermaid-block';
 
 export interface KimiMarkdownOptions extends MarkdownOptions {
@@ -22,7 +23,8 @@ export interface KimiMarkdownOptions extends MarkdownOptions {
 
 type MermaidSegment =
   | { kind: 'prose'; source: string; spacedBefore: boolean }
-  | { kind: 'mermaid'; body: string; raw: string; spacedBefore: boolean };
+  | { kind: 'mermaid'; body: string; raw: string; spacedBefore: boolean }
+  | { kind: 'code'; body: string; raw: string; spacedBefore: boolean };
 
 const markdownParser = new Marked();
 
@@ -32,17 +34,26 @@ function splitMermaidSegments(source: string): MermaidSegment[] {
   let proseSpacedBefore = true;
   let previousWasSpace = true;
   for (const token of markdownParser.lexer(source)) {
-    if (token.type === 'code' && isMermaidInfoString(token.lang)) {
+    if (token.type === 'code') {
       if (prose !== '') {
         segments.push({ kind: 'prose', source: prose, spacedBefore: proseSpacedBefore });
         prose = '';
       }
-      segments.push({
-        kind: 'mermaid',
-        body: token.text,
-        raw: token.raw,
-        spacedBefore: previousWasSpace,
-      });
+      if (isMermaidInfoString(token.lang)) {
+        segments.push({
+          kind: 'mermaid',
+          body: token.text,
+          raw: token.raw,
+          spacedBefore: previousWasSpace,
+        });
+      } else {
+        segments.push({
+          kind: 'code',
+          body: token.text,
+          raw: token.raw,
+          spacedBefore: previousWasSpace,
+        });
+      }
       previousWasSpace = false;
       continue;
     }
@@ -153,18 +164,37 @@ export class Markdown extends Container {
     }
     for (const [index, segment] of splitMermaidSegments(this.sourceText).entries()) {
       if (index > 0 && !segment.spacedBefore) this.addChild(new Spacer(1));
-      this.addChild(
-        segment.kind === 'prose'
-          ? new PiMarkdown(
+      switch (segment.kind) {
+        case 'prose':
+          this.addChild(
+            new PiMarkdown(
               segment.source,
               this.paddingX,
               0,
               this.theme,
               this.defaultTextStyle,
               this.options,
-            )
-          : new MermaidBlock(segment.body, segment.raw, this.paddingX, this.theme, this.options),
-      );
+            ),
+          );
+          break;
+        case 'mermaid':
+          this.addChild(
+            new MermaidBlock(segment.body, segment.raw, this.paddingX, this.theme, this.options),
+          );
+          break;
+        case 'code':
+          this.addChild(
+            new CodeBlock(
+              segment.body,
+              segment.raw,
+              this.paddingX,
+              this.theme,
+              this.defaultTextStyle,
+              this.options,
+            ),
+          );
+          break;
+      }
     }
   }
 }

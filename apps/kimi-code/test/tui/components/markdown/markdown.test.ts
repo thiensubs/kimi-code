@@ -497,3 +497,68 @@ describe('Markdown mermaid copy source', () => {
     }
   });
 });
+
+describe('Markdown plain code block copy', () => {
+  const CODE = 'echo hello\nls -la\n';
+
+  function makeCopyable(): Markdown {
+    return new Markdown(fenceOnly(CODE, 'sh'), 0, 0, createMarkdownTheme(), undefined, {
+      copySource: true,
+    });
+  }
+
+  function lastLine(markdown: Markdown): string {
+    return markdown.render(80).at(-1) ?? '';
+  }
+
+  it('shows no code copy button without copySource even in alt screen', () => {
+    setMarkdownAltScreenActive(true);
+    const markdown = new Markdown(fenceOnly(CODE, 'sh'), 0, 0, createMarkdownTheme());
+
+    expect(renderText(markdown, 80)).not.toContain('[Copy Code]');
+  });
+
+  it('shows no code copy button when alt screen is off even with copySource', () => {
+    expect(renderText(makeCopyable(), 80)).not.toContain('[Copy Code]');
+  });
+
+  it('keeps the highlighted fence and appends the button as its last line', () => {
+    setMarkdownAltScreenActive(true);
+    const text = renderText(makeCopyable(), 80);
+    const line = strip(lastLine(makeCopyable()));
+
+    expect(text).toContain('echo hello');
+    expect(line).toContain('[Copy Code]');
+    expect(line.trim()).toBe('[Copy Code]');
+  });
+
+  it('copies the fence body when the label is clicked, then reverts', async () => {
+    setMarkdownAltScreenActive(true);
+    vi.useFakeTimers();
+    try {
+      clipboardMock.copyTextToClipboard.mockResolvedValue('native');
+      const markdown = makeCopyable();
+      const lines = markdown.render(80);
+      markdown.handleMouse(mouseEvent('press', 1, lines.length - 1, 80, lines.length));
+      markdown.handleMouse(mouseEvent('release', 1, lines.length - 1, 80, lines.length));
+
+      expect(clipboardMock.copyTextToClipboard).toHaveBeenCalledWith('echo hello\nls -la');
+      await vi.advanceTimersByTimeAsync(10);
+      expect(renderText(markdown, 80)).toContain('[Copied]');
+      await vi.advanceTimersByTimeAsync(1600);
+      expect(renderText(markdown, 80)).toContain('[Copy Code]');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not copy when the release lands off the label', () => {
+    setMarkdownAltScreenActive(true);
+    const markdown = makeCopyable();
+    const lines = markdown.render(80);
+    markdown.handleMouse(mouseEvent('press', 1, 0, 80, lines.length));
+    markdown.handleMouse(mouseEvent('release', 1, 0, 80, lines.length));
+
+    expect(clipboardMock.copyTextToClipboard).not.toHaveBeenCalled();
+  });
+});
